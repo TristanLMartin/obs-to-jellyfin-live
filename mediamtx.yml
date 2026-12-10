@@ -1,0 +1,52 @@
+# MediaMTX for OBS -> Jellyfin Live TV.
+# RTMP in (published on the host), HLS out on :8888 (only on the Docker network, for Jellyfin).
+# The publisher's user name and password come from the environment (see compose.yaml / .env):
+#   MTX_AUTHINTERNALUSERS_0_USER, MTX_AUTHINTERNALUSERS_0_PASS
+
+logLevel: info
+
+api: no
+metrics: no
+pprof: no
+playback: no
+
+rtsp: no
+webrtc: no
+srt: no
+moq: no
+
+rtmp: yes
+rtmpAddress: :1935
+
+hls: yes
+hlsAddress: :8888
+# Plain MPEG-TS segments: what Jellyfin's ffmpeg handles most reliably.
+hlsVariant: mpegts
+hlsSegmentDuration: 2s
+hlsSegmentCount: 7
+# Mux as soon as OBS connects so the first tune doesn't wait for a muxer.
+hlsAlwaysRemux: yes
+
+authMethod: internal
+authInternalUsers:
+  # 0: the publisher (OBS). Overridden from the environment; never put the real password here.
+  # The placeholder is the hash of a random value nobody knows, so if the override is ever
+  # missing, publishing fails closed instead of accepting an empty password. (The image's
+  # entrypoint also refuses to start without one.)
+  - user: obs
+    pass: "sha256:OVs3o7bNWnCctt1c9N2arfn3fRg3ow38kwT4W+ShkmA="
+    ips: []
+    permissions:
+      - action: publish
+        path: live
+  # 1: anyone who can reach HLS (only the Docker network, unless you publish 8888) may watch.
+  - user: any
+    pass: ""
+    ips: []
+    permissions:
+      - action: read
+        path: live
+
+paths:
+  live:
+    source: publisher

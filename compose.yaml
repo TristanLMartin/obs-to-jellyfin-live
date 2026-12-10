@@ -1,0 +1,79 @@
+name: obs-to-jellyfin-live
+services:
+  # bluenviron/mediamtx:1.21.2's binary plus an entrypoint that refuses to start
+  # if the publish password is empty or missing (see mediamtx/entrypoint.sh).
+  mediamtx:
+    build: ./mediamtx
+    image: obs-to-jellyfin-live-mediamtx:1.21.2
+    # Distinct name: on the shared Jellyfin network it is also the host name
+    # Jellyfin and the sidecar use, so it must not clash with another stack's.
+    container_name: obs-live-mediamtx
+    restart: unless-stopped
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: ${PUBLISH_USER:-obs}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${PUBLISH_PASS:?set PUBLISH_PASS in .env}
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    user: "1000:1000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    ports:
+      - "${RTMP_BIND:-127.0.0.1}:${RTMP_PORT:-1935}:1935"   # RTMP in from OBS. HLS (8888) stays on the Docker network.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - jellyfin
+
+  # Writes playlist.m3u + epg.xml for Jellyfin, and shows the stream in the guide only while OBS is live.
+  live-guide:
+    image: python:3.12-alpine
+    container_name: obs-live-guide
+    command: ["python", "-u", "/app/guide.py"]
+    user: "${GUIDE_UID:-1000}:${GUIDE_GID:-1000}"
+    restart: unless-stopped
+    environment:   # listed explicitly so the publish password never reaches this container
+      HLS_URL: http://obs-live-mediamtx:8888/live/index.m3u8
+      OUT_DIR: /out
+      JF_CACHE_DIR: /jfcache
+      JELLYFIN_URL: ${JELLYFIN_URL:-http://jellyfin:8096}
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      PROVIDER_ID: ${PROVIDER_ID:-}
+      CHANNEL_ID: ${CHANNEL_ID:-obs-live}
+      CHANNEL_NUMBER: ${CHANNEL_NUMBER:-900}
+      TITLE: ${TITLE:-Live Stream}
+      DESC: ${DESC:-Live now.}
+      CATEGORY: ${CATEGORY:-Gaming}
+      IMAGE_PATH: ${IMAGE_PATH:-}
+      # Advanced; defaults match guide/guide.py.
+      TUNER_STREAM_URL: ${TUNER_STREAM_URL:-http://obs-live-mediamtx:8888/live/index.m3u8}
+      POLL_SECONDS: ${POLL_SECONDS:-10}
+      UP_POLLS: ${UP_POLLS:-2}
+      DOWN_POLLS: ${DOWN_POLLS:-4}
+      AHEAD_HOURS: ${AHEAD_HOURS:-4}
+    volumes:
+      - ./guide:/app:ro
+      - ${JELLYFIN_GUIDE_DIR:-./jellyfin-guide}:/out
+      - ${JELLYFIN_XMLTV_CACHE_DIR:-./jellyfin-xmltv-cache}:/jfcache
+    depends_on:
+      - mediamtx
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - jellyfin
+
+networks:
+  jellyfin:
+    name: ${JELLYFIN_NETWORK:-jellyfin_default}
+    external: true

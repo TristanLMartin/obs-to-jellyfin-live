@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+jellyfin-guide/
+jellyfin-xmltv-cache/
+*.png
+*.jpg
+*.ttf
+*.otf
+__pycache__/
+*.pyc
+*.bak*
+*.log
